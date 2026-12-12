@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Luna Notepad Pro</title>
 <style>
-- {
+* {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
@@ -224,6 +224,8 @@ button {
     justify-content: space-between;
     align-items: center;
     margin-bottom: 25px;
+    gap: 12px;
+    flex-wrap: wrap;
 }
 
 .greeting h2 {
@@ -348,6 +350,7 @@ button {
 
 .title-input {
     flex: 1;
+    min-width: 180px;
     background: transparent;
     border: 1px solid transparent;
     color: white;
@@ -380,6 +383,11 @@ button {
 .tool.active {
     background: var(--accent);
     color: white;
+}
+
+.tool.danger {
+    background: rgba(255, 82, 119, 0.12);
+    color: var(--danger);
 }
 
 .save-btn {
@@ -434,6 +442,8 @@ textarea {
     border-top: 1px solid var(--border);
     display: flex;
     justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
     background: rgba(0, 0, 0, 0.2);
 }
 
@@ -444,10 +454,10 @@ textarea {
     display: flex;
     gap: 12px;
     margin-bottom: 24px;
+    flex-wrap: wrap;
 }
 
-.search-input {
-    flex: 1;
+.search-input, .sort-select {
     padding: 13px 18px;
     background: #11182e;
     border: 1px solid var(--border);
@@ -457,7 +467,12 @@ textarea {
     font-size: 14px;
 }
 
-.search-input:focus {
+.search-input {
+    flex: 1;
+    min-width: 220px;
+}
+
+.search-input:focus, .sort-select:focus {
     border-color: var(--accent);
 }
 
@@ -476,6 +491,11 @@ textarea {
     flex-direction: column;
     justify-content: space-between;
     transition: transform 0.2s, border-color 0.2s;
+}
+
+.file-card.pinned {
+    border-color: rgba(0, 212, 255, 0.45);
+    box-shadow: 0 10px 30px rgba(0, 212, 255, 0.08);
 }
 
 .file-card:hover {
@@ -507,6 +527,7 @@ textarea {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     border-top: 1px solid var(--border);
     padding-top: 14px;
     font-size: 12px;
@@ -516,10 +537,11 @@ textarea {
 .file-actions {
     display: flex;
     gap: 6px;
+    flex-wrap: wrap;
 }
 
 .file-actions button {
-    padding: 6px 12px;
+    padding: 6px 10px;
     border-radius: 8px;
     background: rgba(255, 255, 255, 0.06);
     color: #fff;
@@ -765,6 +787,12 @@ textarea {
 
         <div class="nav-title">System</div>
         <div class="nav">
+            <button onclick="exportBackup()">
+                ⬇️ <span>Backup JSON</span>
+            </button>
+            <button onclick="triggerImport()">
+                ⬆️ <span>Restore JSON</span>
+            </button>
             <button onclick="aboutLuna()">
                 ℹ️ <span>About Luna</span>
             </button>
@@ -772,6 +800,8 @@ textarea {
                 🔊 <span>Sound: On</span>
             </button>
         </div>
+
+        <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importBackup(event)">
 
         <div class="user-card">
             Signed in as <b id="sideUser">Guest</b>
@@ -846,12 +876,17 @@ textarea {
             <div class="top">
                 <div class="greeting">
                     <h2>Saved Files</h2>
-                    <p>Search and manage your stored notes.</p>
+                    <p>Search, pin, and manage your stored notes.</p>
                 </div>
             </div>
             
             <div class="list-controls">
                 <input class="search-input" id="searchSaved" placeholder="Search notes by title or content..." oninput="renderSavedFiles()">
+                <select class="sort-select" id="sortSaved" onchange="renderSavedFiles()">
+                    <option value="pinned">Pinned First</option>
+                    <option value="newest">Newest Updated</option>
+                    <option value="title">Title (A–Z)</option>
+                </select>
             </div>
 
             <div id="savedFilesContainer" class="file-grid"></div>
@@ -874,7 +909,7 @@ textarea {
 </div>
 
 <!-- SAVE MODAL CHOICES -->
-<div class="modal" id="saveModal">
+<div class="modal" id="saveModal" onclick="if(event.target===this)closeModals()">
     <div class="modal-box">
         <h3>Where would you like to save?</h3>
         <p>Choose between saving directly to your browser storage or downloading a text file to your device.</p>
@@ -892,7 +927,7 @@ textarea {
 </div>
 
 <!-- PASSWORD ENCRYPTION MODAL -->
-<div class="modal" id="passwordModal">
+<div class="modal" id="passwordModal" onclick="if(event.target===this)closeModals()">
     <div class="modal-box">
         <h3>Protect your file</h3>
         <p>You can optionally secure this note with a password for extra privacy.</p>
@@ -912,7 +947,7 @@ textarea {
 </div>
 
 <!-- UNLOCK PASSWORD MODAL -->
-<div class="modal" id="unlockModal">
+<div class="modal" id="unlockModal" onclick="if(event.target===this)closeModals()">
     <div class="modal-box">
         <h3>Protected Note</h3>
         <p>This note is password protected. Enter the password to unlock.</p>
@@ -958,7 +993,8 @@ function beep(freq = 500, dur = 0.08) {
 function toast(message) {
     $('toast').textContent = message;
     $('toast').classList.add('show');
-    setTimeout(() => $('toast').classList.remove('show'), 2800);
+    clearTimeout(window.__lunaToastTimer);
+    window.__lunaToastTimer = setTimeout(() => $('toast').classList.remove('show'), 2800);
     beep(650, 0.06);
 }
 
@@ -1001,7 +1037,9 @@ function updateCount() {
     let words = content ? content.split(/\s+/).length : 0;
     $('wordCount').textContent = words;
     $('counter').textContent = words + ' words · ' + $('content').value.length + ' characters';
-    $('status').textContent = content ? 'Note is ready to save.' : 'Start typing to create your note.';
+    $('status').textContent = editingNoteId
+        ? 'Editing existing Luna note.'
+        : (content ? 'Note is ready to save.' : 'Start typing to create your note.');
 }
 
 $('content').addEventListener('input', updateCount);
@@ -1148,10 +1186,11 @@ function finishLunaSave() {
         editingNoteId = null;
     } else {
         files.push({
-            id: Date.now().toString(),
+            id: Date.now().toString() + '-' + Math.random().toString(36).slice(2, 6),
             title: title,
             content: $('content').value,
             password: password,
+            pinned: false,
             created: now,
             updated: now
         });
@@ -1160,8 +1199,8 @@ function finishLunaSave() {
     localStorage.setItem('lunaFiles', JSON.stringify(files));
     closeModals();
     stats();
+    updateCount();
     
-    // Countdown animation toast sequence
     let count = 3;
     toast('Saving file in 3...');
     let timer = setInterval(() => {
@@ -1176,13 +1215,51 @@ function finishLunaSave() {
     }, 700);
 }
 
+function togglePin(id) {
+    let files = JSON.parse(localStorage.getItem('lunaFiles') || '[]');
+    let note = files.find(f => f.id === id);
+    if (!note) return;
+    note.pinned = !note.pinned;
+    localStorage.setItem('lunaFiles', JSON.stringify(files));
+    renderSavedFiles();
+    toast(note.pinned ? 'Pinned note to top' : 'Unpinned note');
+}
+
+function duplicateNote(id) {
+    let files = JSON.parse(localStorage.getItem('lunaFiles') || '[]');
+    let note = files.find(f => f.id === id);
+    if (!note) return;
+    let now = new Date().toISOString();
+    files.push({
+        id: Date.now().toString() + '-' + Math.random().toString(36).slice(2, 6),
+        title: note.title + ' (Copy)',
+        content: note.content,
+        password: note.password || '',
+        pinned: false,
+        created: now,
+        updated: now
+    });
+    localStorage.setItem('lunaFiles', JSON.stringify(files));
+    renderSavedFiles();
+    stats();
+    toast('Note duplicated');
+}
+
 function renderSavedFiles() {
     let files = JSON.parse(localStorage.getItem('lunaFiles') || '[]');
     let query = $('searchSaved').value.toLowerCase();
+    let sortMode = $('sortSaved') ? $('sortSaved').value : 'pinned';
     let container = $('savedFilesContainer');
     container.innerHTML = '';
 
     let filtered = files.filter(f => f.title.toLowerCase().includes(query) || f.content.toLowerCase().includes(query));
+
+    filtered.sort((a, b) => {
+        if (sortMode === 'title') return a.title.localeCompare(b.title);
+        if (sortMode === 'newest') return new Date(b.updated) - new Date(a.updated);
+        if (a.pinned !== b.pinned) return b.pinned ? 1 : -1;
+        return new Date(b.updated) - new Date(a.updated);
+    });
 
     if (filtered.length === 0) {
         container.innerHTML = `<div class="empty-state"><h3>No saved notes found</h3><p>Your saved files will appear right here.</p></div>`;
@@ -1191,15 +1268,17 @@ function renderSavedFiles() {
 
     filtered.forEach(f => {
         let card = document.createElement('div');
-        card.className = 'file-card';
+        card.className = 'file-card' + (f.pinned ? ' pinned' : '');
         card.innerHTML = `
             <div>
-                <h4>${f.password ? '🔒 ' : ''}${escapeHtml(f.title)}</h4>
-                <p>${escapeHtml(f.content)}</p>
+                <h4>${f.pinned ? '📌 ' : ''}${f.password ? '🔒 ' : ''}${escapeHtml(f.title)}</h4>
+                <p>${f.password ? 'Password protected note.' : escapeHtml(f.content)}</p>
             </div>
             <div class="file-footer">
                 <span>${new Date(f.updated).toLocaleDateString()}</span>
                 <div class="file-actions">
+                    <button onclick="togglePin('${f.id}')">${f.pinned ? 'Unpin' : 'Pin'}</button>
+                    <button onclick="duplicateNote('${f.id}')">Copy</button>
                     <button onclick="openNote('${f.id}')">Open</button>
                     <button class="danger" onclick="deleteNote('${f.id}')">Delete</button>
                 </div>
@@ -1243,6 +1322,7 @@ function loadNoteToEditor(note) {
     editingNoteId = note.id;
     $('title').value = note.title;
     $('content').value = note.content;
+    if (isPreviewActive) togglePreview();
     switchView('editor');
     updateCount();
 }
@@ -1327,8 +1407,57 @@ function emptyTrash() {
     }
 }
 
+function exportBackup() {
+    let payload = {
+        username: username(),
+        files: JSON.parse(localStorage.getItem('lunaFiles') || '[]'),
+        trash: JSON.parse(localStorage.getItem('lunaTrash') || '[]'),
+        exportedAt: new Date().toISOString()
+    };
+    let blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    let link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'luna-notepad-backup.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast('Backup JSON downloaded');
+}
+
+function triggerImport() {
+    $('importFile').click();
+}
+
+function importBackup(event) {
+    let file = event.target.files[0];
+    if (!file) return;
+    let reader = new FileReader();
+    reader.onload = () => {
+        try {
+            let data = JSON.parse(reader.result);
+            if (Array.isArray(data.files)) {
+                localStorage.setItem('lunaFiles', JSON.stringify(data.files));
+            }
+            if (Array.isArray(data.trash)) {
+                localStorage.setItem('lunaTrash', JSON.stringify(data.trash));
+            }
+            if (typeof data.username === 'string' && data.username.trim()) {
+                localStorage.setItem('lunaUsername', data.username.trim());
+                renderUser();
+            }
+            stats();
+            renderSavedFiles();
+            renderTrashFiles();
+            toast('Backup restored successfully');
+        } catch (err) {
+            toast('Invalid backup JSON file');
+        }
+        event.target.value = '';
+    };
+    reader.readAsText(file);
+}
+
 function escapeHtml(text) {
-    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return String(text || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function toggleSound() {
@@ -1338,13 +1467,14 @@ function toggleSound() {
 }
 
 function aboutLuna() {
-    alert('Luna Notepad Pro\n\nA lightweight, beautiful browser notebook created for Inter Trick.\n\nFeatures Luna Storage, Device downloads, Passwords, Markdown Preview, and Recycle Bin.');
+    alert('Luna Notepad Pro\n\nA lightweight, beautiful browser notebook created for Inter Trick.\n\nFeatures Luna Storage, Device downloads, Passwords, Pinning, JSON Backup/Restore, Markdown Preview, and Recycle Bin.');
 }
 
 window.addEventListener('load', () => {
     renderUser();
     greeting();
     stats();
+    updateCount();
     setTimeout(() => $('splash').classList.add('hide'), 1800);
 });
 </script>
